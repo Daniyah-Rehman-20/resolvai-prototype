@@ -239,3 +239,28 @@ async def test_ai_reports_connection_failure_without_exception_text(monkeypatch,
     assert mode == "guided_intake"
     assert "provider request failed (ConnectTimeout)" in caplog.text
     assert "private connection details" not in caplog.text
+
+
+async def test_local_chat_does_not_persist_bogus_or_duplicate_issues(support_client, monkeypatch):
+    from app.services import local_ai
+
+    monkeypatch.setenv("SUPPORT_AI_PROVIDER", "ollama_local")
+
+    async def classify(*args):
+        return "failed_or_pending"
+
+    monkeypatch.setattr(local_ai, "classify", classify)
+    client, _ = support_client
+    cid = (await client.post("/support/conversations", json={})).json()["id"]
+    url = f"/support/conversations/{cid}/messages"
+    result = await client.post(url, json={"content": "My UPI payment failed yesterday."})
+    assert result.status_code == 200 and len(result.json()["queries"]) == 1
+    for prompt, expected_mode in (("fghjkl;", "clarification"), ("Hi!", "conversation"),
+                                  ("INR 500", "ai_followup")):
+        result = await client.post(url, json={"content": prompt})
+        assert result.status_code == 200
+        assert result.json()["message"]["mode"] == expected_mode
+        assert result.json()["queries"] == []
+    detail = (await client.get(f"/support/conversations/{cid}")).json()
+    assert len(detail["queries"]) == 1
+    assert len(detail["messages"]) == 8

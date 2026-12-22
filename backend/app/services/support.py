@@ -99,15 +99,19 @@ def extract_queries(content: str):
     return rows
 
 
-def policy_context(content: str):
+def policy_context(content: str, selected_files: tuple[str, ...] | None = None):
     """Only checked-in curated policy files; never user-uploaded RAG documents."""
     terms = set(re.findall(r"[a-z]+", content.lower())) - {"my", "the", "a", "is", "i", "and", "it", "of", "to", "in", "was", "this", "payment", "failed"}
     candidates = []
     for path in (Path(__file__).resolve().parents[2] / "data" / "policies").glob("*.md"):
+        if selected_files is not None and path.name not in selected_files:
+            continue
         text = path.read_text(encoding="utf-8")
         title = text.splitlines()[0].lstrip("# ")
         title_terms = set(re.findall(r"[a-z]+", path.stem + " " + title.lower()))
         score = len(terms & title_terms) * 4 + len(terms & set(re.findall(r"[a-z]+", text.lower())))
+        if selected_files is not None:
+            score = len(selected_files) - selected_files.index(path.name)
         if score > 0:
             candidates.append((score, path.name, title, text[:3000]))
     selected = sorted(candidates, reverse=True)[:2]
@@ -118,7 +122,7 @@ def policy_context(content: str):
 
 async def generate_answer(content: str, history: list[SupportMessage], urgent: bool):
     config = SupportSettings()
-    sources = policy_context(content)
+    sources = [] if config.ai_provider == "ollama_local" else policy_context(content)
     fallback = ("Guided intake (AI is unavailable). I saved your report as unverified customer information. "
         "I cannot see your bank account, verify settlement, or issue refunds. "
         "Please share the payment method, amount and date, whether money was debited, and whether the recipient received it. "
@@ -127,10 +131,23 @@ async def generate_answer(content: str, history: list[SupportMessage], urgent: b
     if urgent:
         fallback += " This intake is marked for human review; no external complaint has been filed. If you suspect fraud, contact your bank immediately through its official channels."
     if config.ai_provider == "ollama_local":
-        category = await local_ai.classify(redact_sensitive(content))
-        if category is None:
-            return fallback, "guided_intake", sources
-        return local_ai.reply(category, urgent), "ai_intake", sources
+        # Greetings/unrelated text are preserved as chat, not payment incidents.
+        clean = redact_sensitive(content)
+        conversational = local_ai.conversational_reply(clean)
+        if conversational:
+            return conversational, "conversation", []
+        previous = [redact_sensitive(row.content) for row in history if row.role == "user"]
+        report = local_ai.prepare_report(clean, previous)
+        if report is None:
+            return local_ai.CLARIFICATION, "clarification", []
+        predicted = await local_ai.classify(report.text)
+        if predicted is None:
+            local_sources = policy_context(report.text, local_ai.policy_files(report.candidates[0], report.text))
+            return fallback, "guided_followup" if report.followup else "guided_intake", local_sources
+        category = local_ai.grounded_category(predicted, report.candidates)
+        local_sources = policy_context(report.text, local_ai.policy_files(category, report.text))
+        mode = "ai_followup" if report.followup else "ai_intake"
+        return local_ai.reply(category, urgent, report.text), mode, local_sources
     if config.ai_provider != "hosted":
         logger.warning("Support AI unavailable: unsupported provider mode")
         return fallback, "guided_intake", sources
@@ -194,6 +211,10 @@ async def intake_message(db: AsyncSession, conversation: SupportConversation, co
     extracted = extract_queries(content)
     urgent = any(row["status"] == "needs_human_review" for row in extracted)
     answer, mode, sources = await generate_answer(content, history, urgent)
+    if mode in {"clarification", "conversation", "ai_followup", "guided_followup"}:
+        # Keep the chat history without adding an unsupported/duplicate issue to the queue.
+        extracted = []
+        urgent = False
     user = SupportMessage(id=str(uuid4()), conversation_id=conversation.id,
         role="user", content=content, mode="user_reported", sources=[])
     db.add(user)

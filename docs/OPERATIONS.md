@@ -61,6 +61,29 @@ sudo docker compose -f docker-compose.yml -f compose.local-ai.yml exec -T api py
 
 To return to the original configuration, stop the model service with the overlay then recreate the API using only the original Compose file. Hosted AI and voice calls may incur charges if credentials are configured.
 
+## Repeatable local AI evaluation
+
+Run the checked-in synthetic evaluation on the active no-key deployment:
+
+```bash
+sudo docker compose -f docker-compose.yml -f compose.local-ai.yml exec -T api python -m scripts.evaluate_local_ai
+```
+
+The evaluation refuses hosted mode to prevent metered provider calls. It runs the
+same local answer function and reports expected intent/route agreement, exact
+expected policy-document agreement, response constraints, total passes and
+latency for the small scripted dataset. It deliberately includes the random text
+`fghjkl;`, unrelated questions, greetings, missing details, refund vs failed
+payment, duplicate payments, unauthorized payments, and follow-ups.
+
+Local input gating prevents unrelated or ambiguous messages from becoming payment
+cases. An allowlisted model category must be supported by the report text;
+the application can correct unsupported predictions. Follow-ups may inherit
+recognized case details from the recent conversation, and do not create another
+query row. In this prototype, policy selection is category- and payment-method-
+grounded, not BM25 plus vector retrieval; the evaluation measures end-to-end
+behavior, not raw Qwen accuracy or production retrieval precision.
+
 ## Private recordings and retention
 
 Recordings and metadata live in the private `recordings` volume (`VOICE_STORAGE_DIR=/app/recordings`). Never mount it into the public frontend or static file server. The owner-authenticated recording API provides list, download and delete operations; see [VOICE.md](VOICE.md). Keep the underlying volume encrypted and access-controlled; Unix permissions do not encrypt files.
