@@ -39,6 +39,28 @@ Without an AI key, saved chat receives a labeled `guided_intake` response. Witho
 
 For local Python development, provider services load configuration from the backend working directory where supported; explicitly exporting `VOICE_*` variables also works. Compose passes provider variables directly. The examples use PostgreSQL for deployment and SQLite only for local development. A real database does not supply real bank transaction records: an authorized bank/gateway integration is still required.
 
+## Optional local AI demo (no metered model API)
+
+For a private prototype using **synthetic cases only**, run:
+
+```bash
+bash scripts/start-local-ai.sh
+```
+
+The script uses the existing Compose project and its database/Redis volumes, starts an internal CPU-only Ollama service, downloads the quantized `qwen2.5:0.5b` model (about 398 MB plus the container image), rebuilds the API only, and probes the actual AI path. No OpenAI or Ollama cloud key is required; cloud features are disabled. The model port is not published. No existing secret in `.env` is overwritten, but the local Compose override supplies empty provider credentials and disables telephony and paid voice transcription. Browser text chat remains available.
+
+The small local model classifies the payment concern into an allowlisted intent. The app renders bounded deterministic next steps and retains curated policy sources and user-reported facts. It does **not** use raw free-form model advice or guarantee financial outcomes. The response is labeled Local AI demo. This differs from the hosted generative support mode and is not suitable for real customer financial advice. The local model ignores hosted provider URL, model, and API key settings. Provider failure falls back to guided intake; it never retries against a hosted API.
+
+The container limits resident memory to 1100 MB and CPU to one core; context and output are deliberately small, and the model unloads after each request. A 2 GB CPU-only instance is marginal, so downloads, memory, latency and health must be verified on the actual target. AWS instance, storage, IP, network, and burst-CPU charges may still apply; local inference is not a guarantee of free hosting. An initial image/model download requires network and disk space.
+
+To verify again without paid inference:
+
+```bash
+sudo docker compose -f docker-compose.yml -f compose.local-ai.yml exec -T api python -m scripts.check_ai
+```
+
+To return to the original configuration, stop the model service with the overlay then recreate the API using only the original Compose file. Hosted AI and voice calls may incur charges if credentials are configured.
+
 ## Private recordings and retention
 
 Recordings and metadata live in the private `recordings` volume (`VOICE_STORAGE_DIR=/app/recordings`). Never mount it into the public frontend or static file server. The owner-authenticated recording API provides list, download and delete operations; see [VOICE.md](VOICE.md). Keep the underlying volume encrypted and access-controlled; Unix permissions do not encrypt files.
