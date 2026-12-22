@@ -139,3 +139,15 @@ Record the deployed commit/image identifiers and take a tested backup before sch
 - For telephone calling, provision the Twilio number and credentials, verify signed callbacks and actual calls, validate recording/AI consent and disconnect handling, and complete telecom/privacy review. Streaming and human transfer remain unimplemented.
 
 The legacy `render.yaml` is not a complete launch recipe: its ephemeral service storage cannot safely retain recordings. Use an approved persistent private disk and retention scheduler before enabling voice there, and verify the provider's current service plans separately.
+
+## Temporary email-restricted HTTPS interview preview
+
+This is a small, synthetic-data-only demo, NOT a production launch. The local model remains enabled; no paid model API is invoked. Cloudflare Quick Tunnels provide a temporary URL. Use exact allowed email addresses (no public/wildcard access); email protection requires cloudflared 2026.9.2 or newer. Do not share customer credentials, payment references or real dispute records. The Cloudflare tunnel is an external intermediary. Do not use it with sensitive data.
+
+```bash
+bash scripts/start-https-preview.sh 'you@example.com,reviewer@example.com'
+```
+
+Open the printed /support link and confirm the email verification gate appears in a fresh browser. Create a separate demo account, send a synthetic payment support query, and confirm the response. The proxy passes only support/auth requests and readiness checks to the API; the original containers stay private. The API rate limiter is shared across preview visitors, not a verified per-visitor control. Voice is disabled in local mode; the proxy limits request bodies to 128 KiB. If API or web containers are recreated, restart the proxy to refresh upstream DNS resolution.
+
+Stop the temporary URL with `sudo docker rm -f payresolve-https-tunnel`. Restarting creates a different URL. The proxy remains bound to loopback only; to stop it too use `sudo docker compose -f docker-compose.yml -f compose.local-ai.yml -f compose.https-preview.yml stop preview-proxy`. The original localhost:3000 SSH workflow remains usable. AWS hosting can still consume credits. 
