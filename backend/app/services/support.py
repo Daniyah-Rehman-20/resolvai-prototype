@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.support import SupportConversation, SupportMessage, SupportQuery
+from app.services import local_ai
 
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ def _safe_provider_error_code(response: httpx.Response) -> str:
 
 class SupportSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="SUPPORT_", extra="ignore")
+    ai_provider: str = "hosted"
     ai_api_key: SecretStr = SecretStr("")
     ai_base_url: str = "https://api.openai.com/v1"
     ai_model: str = "gpt-4.1-mini"
@@ -124,6 +126,14 @@ async def generate_answer(content: str, history: list[SupportMessage], urgent: b
         "Raise the issue in your payment app or with your bank and retain its complaint reference.")
     if urgent:
         fallback += " This intake is marked for human review; no external complaint has been filed. If you suspect fraud, contact your bank immediately through its official channels."
+    if config.ai_provider == "ollama_local":
+        category = await local_ai.classify(redact_sensitive(content))
+        if category is None:
+            return fallback, "guided_intake", sources
+        return local_ai.reply(category, urgent), "ai_intake", sources
+    if config.ai_provider != "hosted":
+        logger.warning("Support AI unavailable: unsupported provider mode")
+        return fallback, "guided_intake", sources
     key = config.ai_api_key.get_secret_value().strip()
     if not key:
         logger.warning("Support AI unavailable: provider key is missing")
