@@ -27,6 +27,14 @@ The API image runs `alembic upgrade head` before startup. For multiple replicas,
 
 `SUPPORT_AI_API_KEY`, `SUPPORT_AI_BASE_URL`, `SUPPORT_AI_MODEL` configure optional replies. `VOICE_TRANSCRIPTION_API_KEY`, `VOICE_TRANSCRIPTION_BASE_URL`, `VOICE_TRANSCRIPTION_MODEL` configure transcription. Provider endpoints must use HTTPS. Configure keys through a server-side secret manager for a hosted deployment. Do not paste keys into chat, tickets or logs.
 
+To check the **actual support inference path** (one synthetic provider request, which can incur charges; no database write or secret output), run:
+
+```bash
+docker compose exec -T api python -m scripts.check_ai
+```
+
+The command exits nonzero when chat would fall back to guided intake. The warning identifies missing/invalid key format, provider HTTP status and a recognized error code, network failure, or an invalid provider response. A 401 generally requires verifying the credential and project; a 429 with `insufficient_quota` or `credit_balance_exhausted` requires checking that project's API billing. A 404 with `model_not_found` requires checking the configured model's availability. The backend logs the same diagnostic for actual failed chat requests; raw provider messages, API keys and customer prompts are not logged by the diagnostics. Do not share an environment dump.
+
 Without an AI key, saved chat receives a labeled `guided_intake` response. Without a voice key, upload returns 503 and chat remains available. Test paid providers with a short nonsensitive recording, verify real transcript and persisted query output, then delete the recording. Provider outage, invalid credentials and silence must show errors, never simulated transcripts.
 
 For local Python development, provider services load configuration from the backend working directory where supported; explicitly exporting `VOICE_*` variables also works. Compose passes provider variables directly. The examples use PostgreSQL for deployment and SQLite only for local development. A real database does not supply real bank transaction records: an authorized bank/gateway integration is still required.

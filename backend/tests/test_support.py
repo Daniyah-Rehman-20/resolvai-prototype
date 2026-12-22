@@ -153,3 +153,89 @@ async def test_ai_uses_curated_sources_and_fails_safely(monkeypatch):
     monkeypatch.setenv("SUPPORT_AI_BASE_URL", "http://unsafe.example/v1")
     answer, mode, _ = await support.generate_answer("My UPI payment is pending", [], False)
     assert mode == "guided_intake"
+
+
+@pytest.mark.parametrize(("status", "code"), [
+    (401, "invalid_api_key"),
+    (429, "insufficient_quota"),
+    (429, "credit_balance_exhausted"),
+    (404, "model_not_found"),
+    (500, "unclassified"),
+])
+async def test_ai_provider_failure_is_diagnostic_but_private(monkeypatch, caplog, status, code):
+    import httpx
+    from app.services import support
+
+    secret = "sk-test-private-credential"
+    customer = "private-customer-report"
+    monkeypatch.setenv("SUPPORT_AI_API_KEY", secret)
+    monkeypatch.setenv("SUPPORT_AI_BASE_URL", "https://api.openai.com/v1")
+    original_client = httpx.AsyncClient
+
+    def handler(request):
+        assert request.headers["authorization"] == "Bearer " + secret
+        # Neither untrusted provider messages nor arbitrary codes may be logged.
+        provider_code = code if code != "unclassified" else secret
+        return httpx.Response(status, json={"error": {"code": provider_code,
+                                                     "message": secret + customer}})
+
+    monkeypatch.setattr(support.httpx, "AsyncClient",
+                        lambda **kwargs: original_client(
+                            transport=httpx.MockTransport(handler), **kwargs))
+    answer, mode, _ = await support.generate_answer(customer, [], False)
+    assert mode == "guided_intake"
+    assert f"provider HTTP {status}; code={code}" in caplog.text
+    assert secret not in caplog.text and customer not in caplog.text
+    assert secret not in answer and customer not in answer
+
+
+async def test_ai_rejects_accidentally_pasted_command(monkeypatch, caplog):
+    from app.services import support
+
+    monkeypatch.setenv("SUPPORT_AI_API_KEY", "read -r -s -p Paste API_KEY")
+    monkeypatch.setenv("SUPPORT_AI_BASE_URL", "https://api.openai.com/v1")
+
+    def should_not_send(**kwargs):
+        raise AssertionError("Invalid key must not be sent")
+
+    monkeypatch.setattr(support.httpx, "AsyncClient", should_not_send)
+    _, mode, _ = await support.generate_answer("UPI payment failed", [], False)
+    assert mode == "guided_intake"
+    assert "invalid provider key format" in caplog.text
+    assert "read -r" not in caplog.text
+
+
+async def test_ai_reports_invalid_provider_response(monkeypatch, caplog):
+    import httpx
+    from app.services import support
+
+    monkeypatch.setenv("SUPPORT_AI_API_KEY", "sk-test-private-credential")
+    monkeypatch.setenv("SUPPORT_AI_BASE_URL", "https://api.openai.com/v1")
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(support.httpx, "AsyncClient",
+                        lambda **kwargs: original_client(
+                            transport=httpx.MockTransport(lambda request: httpx.Response(
+                                200, json={"choices": []})), **kwargs))
+    _, mode, _ = await support.generate_answer("UPI payment failed", [], False)
+    assert mode == "guided_intake"
+    assert "provider response has missing or invalid content" in caplog.text
+
+
+async def test_ai_reports_connection_failure_without_exception_text(monkeypatch, caplog):
+    import httpx
+    from app.services import support
+
+    monkeypatch.setenv("SUPPORT_AI_API_KEY", "sk-test-private-credential")
+    monkeypatch.setenv("SUPPORT_AI_BASE_URL", "https://api.openai.com/v1")
+    original_client = httpx.AsyncClient
+
+    def handler(request):
+        raise httpx.ConnectTimeout("private connection details", request=request)
+
+    monkeypatch.setattr(support.httpx, "AsyncClient",
+                        lambda **kwargs: original_client(
+                            transport=httpx.MockTransport(handler), **kwargs))
+    _, mode, _ = await support.generate_answer("UPI payment failed", [], False)
+    assert mode == "guided_intake"
+    assert "provider request failed (ConnectTimeout)" in caplog.text
+    assert "private connection details" not in caplog.text
