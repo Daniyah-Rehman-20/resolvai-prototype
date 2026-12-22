@@ -87,3 +87,86 @@ async def test_unknown_provider_mode_is_fail_closed(monkeypatch, caplog):
     _, mode, _ = await support.generate_answer("UPI pending", [], False)
     assert mode == "guided_intake"
     assert "unsupported provider mode" in caplog.text
+
+
+@pytest.mark.parametrize("prompt,expected_mode", [
+    ("fghjkl;", "clarification"),
+    ("Can you tell me a joke today?", "clarification"),
+    ("I went to the gym twice today.", "clarification"),
+    ("Hello!", "conversation"),
+    ("Thank you", "conversation"),
+    ("I have a payment problem.", "clarification"),
+])
+async def test_unrelated_or_ambiguous_input_never_calls_model(monkeypatch, prompt, expected_mode):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("SUPPORT_AI_PROVIDER", "ollama_local")
+
+    async def no_model(*args):
+        pytest.fail("Input must not be routed to the model")
+
+    monkeypatch.setattr(local_ai, "classify", no_model)
+    history = [SimpleNamespace(role="user", content="My UPI payment failed yesterday.")]
+    answer, mode, sources = await support.generate_answer(prompt, history, False)
+    assert mode == expected_mode and not sources
+    assert "Failed or pending payment" not in answer
+
+
+async def test_wrong_model_category_is_corrected_and_policy_is_relevant(monkeypatch):
+    monkeypatch.setenv("SUPPORT_AI_PROVIDER", "ollama_local")
+
+    async def wrong_category(*args):
+        return "failed_or_pending"
+
+    monkeypatch.setattr(local_ai, "classify", wrong_category)
+    answer, mode, sources = await support.generate_answer(
+        "My merchant promised a refund, but I have not received it.", [], False)
+    assert mode == "ai_intake" and "Refund request" in answer
+    assert [s["document"] for s in sources] == ["refund.md"]
+
+
+async def test_failed_payment_does_not_assume_upi_or_repeat_known_details(monkeypatch):
+    monkeypatch.setenv("SUPPORT_AI_PROVIDER", "ollama_local")
+
+    async def classify(*args):
+        return "failed_or_pending"
+
+    monkeypatch.setattr(local_ai, "classify", classify)
+    _, _, unknown_sources = await support.generate_answer("Money debited, but payment failed", [], False)
+    assert unknown_sources == []
+    answer, mode, sources = await support.generate_answer(
+        "My UPI payment of INR 2500 failed yesterday. Money was deducted but the merchant did not receive it.",
+        [], False)
+    assert mode == "ai_intake" and "UPI payment of INR 2500" in answer
+    assert "please provide" not in answer
+    assert [s["document"] for s in sources] == ["upi-pending-payment.md"]
+
+
+async def test_contextual_followup_uses_prior_report_but_not_unrelated_text(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("SUPPORT_AI_PROVIDER", "ollama_local")
+    calls = []
+
+    async def classify(report):
+        calls.append(report)
+        return "failed_or_pending"
+
+    monkeypatch.setattr(local_ai, "classify", classify)
+    history = [SimpleNamespace(role="user", content="My UPI payment failed yesterday.")]
+    answer, mode, sources = await support.generate_answer("INR 500", history, False)
+    assert mode == "ai_followup" and "UPI payment of INR 500" in answer
+    assert "UPI payment failed yesterday" in calls[0] and "INR 500" in calls[0]
+    assert [s["document"] for s in sources] == ["upi-pending-payment.md"]
+
+
+async def test_synthetic_evaluation_with_incorrect_mock_model(monkeypatch):
+    from scripts.evaluate_local_ai import evaluate
+
+    monkeypatch.setenv("SUPPORT_AI_PROVIDER", "ollama_local")
+
+    async def classify(*args):
+        return "failed_or_pending"
+
+    monkeypatch.setattr(local_ai, "classify", classify)
+    assert await evaluate() == 0
