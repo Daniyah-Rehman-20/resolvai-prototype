@@ -139,3 +139,37 @@ Record the deployed commit/image identifiers and take a tested backup before sch
 - For telephone calling, provision the Twilio number and credentials, verify signed callbacks and actual calls, validate recording/AI consent and disconnect handling, and complete telecom/privacy review. Streaming and human transfer remain unimplemented.
 
 The legacy `render.yaml` is not a complete launch recipe: its ephemeral service storage cannot safely retain recordings. Use an approved persistent private disk and retention scheduler before enabling voice there, and verify the provider's current service plans separately.
+
+## Temporary HTTPS interview preview
+
+This is a small, synthetic-data-only demo, NOT a production launch. The local model remains enabled; no paid model API is invoked. Cloudflare Quick Tunnels provide a temporary URL. Protected preview mode accepts only exact email addresses; email protection requires cloudflared 2026.9.2 or newer. Public mode is an explicit opt-in for synthetic demos only. Do not share customer credentials, payment references or real dispute records. The Cloudflare tunnel is an external intermediary. Do not use it with sensitive data.
+
+```bash
+bash scripts/start-https-preview.sh 'you@example.com,reviewer@example.com'
+```
+
+For the requested unrestricted public demo, run the following instead (this replaces an existing preview tunnel and invalidates its old URL):
+
+```bash
+bash scripts/start-https-preview.sh --public-demo
+```
+
+Anyone with that link can visit; only ResolveAI's own authentication protects chat. Do not expose a database with real customer information. Use a demo-only deployment and stop the tunnel after your demonstration. The URL is temporary and changes when the tunnel is replaced.
+
+Open the printed /support link in a fresh browser. In protected mode confirm the email verification gate appears, and in public mode confirm the app login page appears without the Cloudflare gate. Create a separate demo account, send a synthetic payment support query, and confirm the response. The proxy passes only support/auth requests and readiness checks to the API; the original containers stay private. The API rate limiter is shared across preview visitors, not a verified per-visitor control. Voice is disabled in local mode; the proxy limits request bodies to 128 KiB. If API or web containers are recreated, restart the proxy to refresh upstream DNS resolution.
+
+Stop the temporary URL with `sudo docker rm -f payresolve-https-tunnel`. Restarting creates a different URL. The proxy remains bound to loopback only; to stop it too use `sudo docker compose -f docker-compose.yml -f compose.local-ai.yml -f compose.https-preview.yml stop preview-proxy`. The original localhost:3000 SSH workflow remains usable. AWS hosting can still consume credits. 
+
+## Direct public-IP HTTPS fallback (no domain required)
+
+When a Cloudflare Quick Tunnel reports NXDOMAIN, don't repeatedly regenerate it. For a demo-only EC2 instance with a public IPv4 address and no real customer data, use the separate direct-IP overlay with Caddy and Let's Encrypt short-lived IP certificates. Caddy automatically renews certificates, which expire after around six days. The URL is stable only while the allocated public IP is retained. AWS hosting/public IPv4 may incur charges. This is not a production release.
+
+In the AWS EC2 security group, allow inbound IPv4 TCP port 80 and 443 from 0.0.0.0/0. Keep SSH appropriately restricted and do not expose 3000, 8000, 8080, 5432, 6379 or 11434. The script checks the pre-existing loopback preview gateway, stops only the previous Cloudflare preview tunnel and starts the separate Caddy service without rebuilding the app.
+
+```bash
+bash scripts/start-ip-https.sh --public-demo
+```
+
+The script retrieves only the EC2 public IPv4 using IMDSv2, checks the trusted certificate and routes locally (no certificate-validation bypass), and prints the URL after both checks pass. Verify it from an external browser and use a separate demo account and simulated payment details. If certificate issuance fails, check the security group and `sudo docker logs resolvai-prototype-ip-https-1 --tail 50`. If the IP changes, rerun the script to provision the new certificate. Never expose sensitive payment records. To stop public HTTPS: `sudo docker stop resolvai-prototype-ip-https-1` and remove the public 80/443 inbound rules when no longer needed. The original local stack is unaffected.
+
+References: [Let's Encrypt IP certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability), [Caddy TLS configuration](https://caddyserver.com/docs/caddyfile/directives/tls).

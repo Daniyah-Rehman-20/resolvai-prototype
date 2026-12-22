@@ -1,0 +1,25 @@
+# Explicitly opt in to a temporary, email-restricted HTTPS demo.
+# Keep the existing API, database, Redis and Ollama private.
+services:
+  web:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: /api
+  preview-proxy:
+    image: nginx:1.28-alpine
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ./deploy/preview-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      web: {condition: service_healthy}
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  preview-tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["https-preview-tunnel"]
+    depends_on:
+      preview-proxy: {condition: service_healthy}

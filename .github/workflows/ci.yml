@@ -17,6 +17,16 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run test:composer
+      - run: node --experimental-strip-types --test scripts/test-preview-api.mjs
+      - run: bash -n scripts/start-https-preview.sh
+      - run: bash scripts/test-https-preview.sh
+      - name: Validate preview Compose configuration
+        run: POSTGRES_PASSWORD=ci-only-password docker compose -f docker-compose.yml -f compose.local-ai.yml -f compose.https-preview.yml config --quiet
+      - run: bash -n scripts/start-ip-https.sh
+      - name: Validate direct IP HTTPS Compose configuration
+        run: PUBLIC_IP=192.0.2.1 POSTGRES_PASSWORD=ci-only-password docker compose -f docker-compose.yml -f compose.local-ai.yml -f compose.https-preview.yml -f compose.ip-https.yml config --quiet
+      - name: Validate Caddy configuration (no certificate issuance)
+        run: docker run --rm -e PUBLIC_IP=192.0.2.1 -v "$PWD/deploy/Caddyfile.ip:/etc/caddy/Caddyfile:ro" caddy:2.11.4-alpine caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile --validate >/dev/null
       - run: npm run typecheck
       - run: npm run build
 

@@ -1,6 +1,7 @@
+import { resolveApiBase } from "./api-base";
 export const SESSION_TOKEN_KEY = "payresolve-session-token";
 const rawBase = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-const base = (/^https?:\/\//i.test(rawBase) ? rawBase : `https://${rawBase}`).replace(/\/$/, "");
+const base = resolveApiBase(rawBase, typeof window === "undefined" ? undefined : window.location);
 export type User = { id: string; email: string; role: string };
 export type Conversation = { id: string; channel: "chat" | "voice"; status: string; recording_consent: boolean; created_at: string };
 export type Message = { id: string; role: string; content: string; created_at: string; sources?: { title?: string; url?: string }[]; mode?: string };

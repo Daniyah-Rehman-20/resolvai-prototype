@@ -1,0 +1,19 @@
+{
+    admin off
+    default_sni {$PUBLIC_IP}
+}
+
+https://{$PUBLIC_IP} {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            profile shortlived
+            disable_tlsalpn_challenge
+        }
+    }
+    header {
+        -Server
+        X-Robots-Tag "noindex, nofollow"
+    }
+    reverse_proxy preview-proxy:8080
+}

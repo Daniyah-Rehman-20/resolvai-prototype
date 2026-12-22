@@ -1,0 +1,20 @@
+# Opt-in direct HTTPS for an existing synthetic-data-only demo.
+# Requires compose.https-preview.yml and an existing healthy preview-proxy.
+services:
+  ip-https:
+    image: caddy:2.11.4-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?Set PUBLIC_IP to the current EC2 public IPv4 address}
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./deploy/Caddyfile.ip:/etc/caddy/Caddyfile:ro
+      - ip-https-data:/data
+      - ip-https-config:/config
+    depends_on:
+      preview-proxy: {condition: service_healthy}
+volumes:
+  ip-https-data:
+  ip-https-config:
