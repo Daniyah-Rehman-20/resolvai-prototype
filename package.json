@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:composer": "node --experimental-strip-types --test scripts/test-composer.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
