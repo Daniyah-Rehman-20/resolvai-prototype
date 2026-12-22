@@ -19,6 +19,7 @@ jobs:
       - run: npm run test:composer
       - run: node --experimental-strip-types --test scripts/test-preview-api.mjs
       - run: bash -n scripts/start-https-preview.sh
+      - run: bash scripts/test-https-preview.sh
       - name: Validate preview Compose configuration
         run: POSTGRES_PASSWORD=ci-only-password docker compose -f docker-compose.yml -f compose.local-ai.yml -f compose.https-preview.yml config --quiet
       - run: npm run typecheck

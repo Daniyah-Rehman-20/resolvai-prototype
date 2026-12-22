@@ -140,14 +140,22 @@ Record the deployed commit/image identifiers and take a tested backup before sch
 
 The legacy `render.yaml` is not a complete launch recipe: its ephemeral service storage cannot safely retain recordings. Use an approved persistent private disk and retention scheduler before enabling voice there, and verify the provider's current service plans separately.
 
-## Temporary email-restricted HTTPS interview preview
+## Temporary HTTPS interview preview
 
-This is a small, synthetic-data-only demo, NOT a production launch. The local model remains enabled; no paid model API is invoked. Cloudflare Quick Tunnels provide a temporary URL. Use exact allowed email addresses (no public/wildcard access); email protection requires cloudflared 2026.9.2 or newer. Do not share customer credentials, payment references or real dispute records. The Cloudflare tunnel is an external intermediary. Do not use it with sensitive data.
+This is a small, synthetic-data-only demo, NOT a production launch. The local model remains enabled; no paid model API is invoked. Cloudflare Quick Tunnels provide a temporary URL. Protected preview mode accepts only exact email addresses; email protection requires cloudflared 2026.9.2 or newer. Public mode is an explicit opt-in for synthetic demos only. Do not share customer credentials, payment references or real dispute records. The Cloudflare tunnel is an external intermediary. Do not use it with sensitive data.
 
 ```bash
 bash scripts/start-https-preview.sh 'you@example.com,reviewer@example.com'
 ```
 
-Open the printed /support link and confirm the email verification gate appears in a fresh browser. Create a separate demo account, send a synthetic payment support query, and confirm the response. The proxy passes only support/auth requests and readiness checks to the API; the original containers stay private. The API rate limiter is shared across preview visitors, not a verified per-visitor control. Voice is disabled in local mode; the proxy limits request bodies to 128 KiB. If API or web containers are recreated, restart the proxy to refresh upstream DNS resolution.
+For the requested unrestricted public demo, run the following instead (this replaces an existing preview tunnel and invalidates its old URL):
+
+```bash
+bash scripts/start-https-preview.sh --public-demo
+```
+
+Anyone with that link can visit; only ResolveAI's own authentication protects chat. Do not expose a database with real customer information. Use a demo-only deployment and stop the tunnel after your demonstration. The URL is temporary and changes when the tunnel is replaced.
+
+Open the printed /support link in a fresh browser. In protected mode confirm the email verification gate appears, and in public mode confirm the app login page appears without the Cloudflare gate. Create a separate demo account, send a synthetic payment support query, and confirm the response. The proxy passes only support/auth requests and readiness checks to the API; the original containers stay private. The API rate limiter is shared across preview visitors, not a verified per-visitor control. Voice is disabled in local mode; the proxy limits request bodies to 128 KiB. If API or web containers are recreated, restart the proxy to refresh upstream DNS resolution.
 
 Stop the temporary URL with `sudo docker rm -f payresolve-https-tunnel`. Restarting creates a different URL. The proxy remains bound to loopback only; to stop it too use `sudo docker compose -f docker-compose.yml -f compose.local-ai.yml -f compose.https-preview.yml stop preview-proxy`. The original localhost:3000 SSH workflow remains usable. AWS hosting can still consume credits. 
